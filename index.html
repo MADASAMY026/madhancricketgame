@@ -3,19 +3,15 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
-<title>IPL Live Pro</title>
+<title>Cricket Pro 3D</title>
 <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Rajdhani:wght@400;500;600;700&family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/style.css">
-  <link rel="stylesheet" href="css/match.css">
-  <link rel="stylesheet" href="css/auth.css">
-
 </head>
 <body class="theme-teams">
 
 <!-- HEADER -->
 <div class="header">
   <div class="header-inner">
-    <div class="logo">IPL <span>PRO</span></div>
+    <div class="logo">CRICKET <span>PRO 3D</span></div>
     <div style="display:flex;gap:10px;align-items:center;">
       <div class="theme-toggle" id="theme-toggle" onclick="toggleTheme()">🌙</div>
       <div class="live-badge" id="header-badge">SELECT</div>
@@ -27,8 +23,8 @@
 <div class="page active" id="page-auth">
   <div class="body-wrap" style="display:flex; flex-direction:column; justify-content:center; min-height:80vh;">
     <div class="auth-card">
-      <div class="auth-logo">IPL <span>PRO</span></div>
-      <div class="auth-sub">Sign in to start scoring</div>
+      <div class="auth-logo">CRICKET <span>PRO 3D</span></div>
+      <div class="auth-sub">Sign in or quick-play in 3D</div>
       
       <div id="auth-error" class="auth-error" style="display:none;"></div>
       
@@ -44,6 +40,7 @@
       <button class="auth-btn" id="btn-login" onclick="window.handleLogin()">SIGN IN</button>
       <button class="auth-btn auth-btn-alt" id="btn-register" onclick="window.handleRegister()">CREATE ACCOUNT</button>
       <button class="auth-btn auth-btn-google" id="btn-google" onclick="window.handleGoogleLogin()">🌐 SIGN IN WITH GOOGLE</button>
+      <button class="auth-btn auth-btn-alt" id="btn-guest" onclick="window.handleGuestLogin()" style="margin-top:10px;border-color:var(--green);color:var(--green);">🎮 QUICK PLAY (GUEST / OFFLINE)</button>
     </div>
   </div>
 </div>
@@ -102,15 +99,51 @@
     <button class="next-btn" id="step2-next" onclick="goStep3()" disabled>PICK STADIUM →</button>
   </div>
 
-  <!-- STEP 3: Stadium + Overs -->
+  <!-- STEP 3: Stadium + Overs + Mode -->
   <div class="step-panel" id="step3">
-    <div class="page-sub">Choose Venue & Overs</div>
+    <div class="page-sub">Choose Venue, Mode & Overs</div>
     <div class="stadium-grid" id="stadium-grid"></div>
     <button class="add-stadium-btn" onclick="openAddStadiumModal()">🏟️ + ADD STADIUM</button>
+
     <div class="overs-row">
       <label>Overs per Innings</label>
-      <input type="number" id="total-overs" value="20" min="1" max="50">
+      <input type="number" id="total-overs" value="5" min="1" max="50">
     </div>
+
+    <div class="mode-selector">
+      <button class="mode-pill active" onclick="selectPlayMode('3d_ai', this)">🎮 3D vs AI</button>
+      <button class="mode-pill" onclick="selectPlayMode('3d_pvp', this)">📱 2-PHONE</button>
+      <button class="mode-pill" onclick="selectPlayMode('manual', this)">📝 MANUAL</button>
+    </div>
+
+    <div class="diff-row" id="ai-difficulty-row">
+      <span style="font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:1px;">AI Level</span>
+      <button class="diff-pill" onclick="selectDifficulty('easy', this)">EASY</button>
+      <button class="diff-pill active" onclick="selectDifficulty('medium', this)">MEDIUM</button>
+      <button class="diff-pill" onclick="selectDifficulty('hard', this)">HARD</button>
+    </div>
+
+    <div class="overs-row" style="margin-bottom:14px;">
+      <label>3D Graphics (Android FPS)</label>
+      <select id="quality-select" onchange="setQualityPreset(this.value)" style="background:var(--dark3);border:1px solid var(--border);color:var(--gold);padding:6px 10px;border-radius:8px;font-family:'Rajdhani',sans-serif;font-weight:700;">
+        <option value="low">Low (Fastest)</option>
+        <option value="medium" selected>Medium (Balanced)</option>
+        <option value="high">High (Sharp)</option>
+      </select>
+    </div>
+
+    <button class="add-stadium-btn" onclick="openControlsModal()" style="border-color:rgba(0,153,255,0.45);color:var(--blue);margin-bottom:12px;">🎮 CONTROLS & SETTINGS (LAPTOP & MOBILE)</button>
+
+    <div class="pvp-lobby" id="pvp-lobby-box" style="display:none;">
+      <div style="font-size:12px;color:var(--blue);font-family:'Rajdhani',sans-serif;font-weight:700;">📱 TWO-PHONE PLAY (FIRESTORE ROOM)</div>
+      <div class="pvp-row">
+        <button class="pvp-btn" onclick="window.createPvPRoom()">CREATE ROOM</button>
+        <input type="text" id="pvp-code-input" maxlength="6" placeholder="CODE">
+        <button class="pvp-btn" style="background:linear-gradient(135deg,var(--green),#15803d);" onclick="window.joinPvPRoom()">JOIN</button>
+      </div>
+      <div class="pvp-status" id="pvp-status">Pick teams above, then Create Room or Join with a 6-letter code.</div>
+    </div>
+
     <button class="next-btn" id="teams-next-btn" onclick="goToPlayers()">SELECT PLAYERS →</button>
   </div>
 
@@ -122,6 +155,7 @@
 <div class="body-wrap">
   <div class="page-title" id="players-title">SELECT PLAYERS</div>
   <div class="page-sub">Choose 11 from each team's squad</div>
+  <button class="add-stadium-btn" onclick="autoPickBothXI()" style="border-color:rgba(45,198,83,0.45);color:var(--green);margin-bottom:12px;">⚡ AUTO-PICK BEST XI FOR BOTH TEAMS</button>
 
   <!-- Team Tabs -->
   <div class="player-tabs">
@@ -188,6 +222,124 @@
     <div class="inn-tab on" id="tab-inn1" onclick="switchView(1)">1ST INNINGS</div>
     <div class="inn-tab" id="tab-inn2" onclick="switchView(2)">2ND INNINGS</div>
   </div>
+
+  <!-- 3D CRICKET ARENA (WCC / REAL CRICKET STYLE HUD) -->
+  <div class="arena-3d-wrap" id="arena-3d-wrap" style="display:none;">
+    <div class="canvas-3d-mount" id="canvas-3d-mount"></div>
+
+    <!-- Top Left: Settings, Fullscreen, Timing Meter & Loft Meter -->
+    <div class="hud-top-left">
+      <div class="hud-top-btns">
+        <button class="hud-circle-btn" onclick="openControlsModal()" title="Controls & Settings">⚙️</button>
+        <button class="hud-circle-btn" id="hud-fullscreen-btn" title="Fullscreen">⛶</button>
+      </div>
+      <div class="hud-timing-wrap">
+        <div class="hud-timing-track">
+          <div class="hud-timing-needle" id="hud-timing-needle"></div>
+        </div>
+        <div class="hud-timing-labels"><span>Early</span><span>Perfect</span><span>Late</span></div>
+      </div>
+      <div class="hud-loft-wrap">
+        <div class="hud-loft-track">
+          <div class="hud-loft-fill" id="hud-loft-fill"></div>
+        </div>
+        <div class="hud-loft-pct" id="hud-loft-pct">Loft meter 45%</div>
+      </div>
+    </div>
+
+    <!-- Top Center Commentary Ticker -->
+    <div class="hud-comm-ticker">
+      <div class="hud-commentary" id="hud-commentary">Welcome to 3D Cricket Pro!</div>
+    </div>
+
+    <!-- Top Right: Field Radar + Camera + Voice + Free Hit -->
+    <div class="hud-top-right">
+      <div class="hud-radar-box">
+        <canvas id="hud-radar" width="88" height="88"></canvas>
+      </div>
+      <div class="hud-top-actions">
+        <button class="hud-mini-btn" id="hud-cam-btn">🎥 BROADCAST</button>
+        <button class="hud-mini-btn" id="hud-sfx-btn">🔔 SFX</button>
+        <button class="hud-mini-btn" id="hud-voice-btn" onclick="window.aiCommentary && window.aiCommentary.toggleVoice()">🔊</button>
+      </div>
+      <div class="hud-freehit-badge" id="hud-freehit-badge">🔥 FREE HIT</div>
+      <div class="hud-freehit-badge" id="hud-replay-badge" style="background:linear-gradient(135deg,#0284c7,#1d4ed8);">⏪ SLOW-MO REPLAY</div>
+    </div>
+
+    <div class="hud-timing-badge" id="hud-timing-badge">PERFECT</div>
+    <div class="hud-prompt" id="hud-prompt">Get ready...</div>
+
+    <!-- Right-Side Batting & Running Dock (Touch + Mouse + Keyboard) -->
+    <div class="hud-right-dock">
+      <div class="hud-run-controls" id="hud-run-controls" style="display:none;">
+        <button class="hud-run-btn" id="hud-run-btn">🏃 RUN</button>
+        <button class="hud-cancel-btn" id="hud-cancel-run-btn">✋ BACK</button>
+      </div>
+
+      <div class="hud-bat-controls" id="hud-bat-controls" style="display:none;">
+        <div class="hud-shot-modes">
+          <button class="hud-shot-mode-btn active" data-mode="GROUND">🏏<span>GROUND</span></button>
+          <button class="hud-shot-mode-btn" data-mode="LOFT">🚀<span>LOFT</span></button>
+          <button class="hud-shot-mode-btn" data-mode="CHARGE">⚡<span>CHARGE</span></button>
+          <button class="hud-shot-mode-btn" data-mode="DEFEND">🛡️<span>DEFEND</span></button>
+        </div>
+        <div class="hud-pad-step-row">
+          <div class="hud-step-col">
+            <button class="hud-ctrl-btn" id="hud-step-left">◀ STEP</button>
+            <button class="hud-ctrl-btn" id="hud-step-right">STEP ▶</button>
+          </div>
+          <div class="hud-dpad">
+            <button class="hud-dpad-btn" data-dx="0.7" data-dz="-0.7">↖</button>
+            <button class="hud-dpad-btn" data-dx="0" data-dz="-1">▲</button>
+            <button class="hud-dpad-btn" data-dx="-0.7" data-dz="-0.7">↗</button>
+            <button class="hud-dpad-btn" data-dx="1" data-dz="0">◀</button>
+            <button class="hud-dpad-btn hud-dpad-center" data-dx="0" data-dz="-1">HIT</button>
+            <button class="hud-dpad-btn" data-dx="-1" data-dz="0">▶</button>
+            <button class="hud-dpad-btn" data-dx="0.7" data-dz="0.7">↙</button>
+            <button class="hud-dpad-btn" data-dx="0" data-dz="1">▼</button>
+            <button class="hud-dpad-btn" data-dx="-0.7" data-dz="0.7">↘</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Bowling Controls Dock -->
+    <div class="hud-bowl-controls" id="hud-bowl-controls" style="display:none;">
+      <div class="hud-delivery-list" id="hud-delivery-list"></div>
+      <div class="hud-bowl-action-row">
+        <select class="hud-field-sel" id="hud-field-sel">
+          <option value="BALANCED">Balanced</option>
+          <option value="POWERPLAY">Powerplay</option>
+          <option value="ATTACK">Attacking</option>
+          <option value="DEATH">Death</option>
+        </select>
+        <div class="hud-speed-bar">
+          <div class="hud-speed-fill" id="hud-speed-fill"></div>
+        </div>
+        <button class="hud-bowl-btn" id="hud-bowl-btn">BOWL!</button>
+      </div>
+    </div>
+
+    <!-- Bottom Broadcast Scorebar -->
+    <div class="hud-broadcast-bar">
+      <div class="bc-logo" id="hud-bc-bat-logo">🏏</div>
+      <div class="bc-batters">
+        <div class="bc-bat-row" id="hud-bc-str">▶ Striker 0(0)</div>
+        <div class="bc-bat-row" id="hud-bc-non">Non-Striker 0(0)</div>
+        <div class="bc-rr" id="hud-bc-rr">Run Rate 0.00</div>
+      </div>
+      <div class="bc-center-score">
+        <div class="bc-score-val" id="hud-bc-score">— 0-0</div>
+        <div class="bc-overs-val" id="hud-bc-overs">0.0 OVERS</div>
+      </div>
+      <div class="bc-bowler-col">
+        <div class="bc-bowler-name" id="hud-bc-bowler">Bowler 0-0 (0.0)</div>
+        <div class="bc-balls" id="hud-bc-balls"></div>
+      </div>
+      <div class="bc-logo" id="hud-bc-bowl-logo">🎯</div>
+    </div>
+  </div>
+
   <div class="scoreboard">
     <div class="stadium-banner" id="stadium-banner">🏟️ —</div>
     <div class="teams-row">
@@ -598,16 +750,77 @@
   </div>
 </div>
 
+<!-- CONTROLS & SETTINGS MODAL (LAPTOP & MOBILE) -->
+<div class="modal-overlay hidden" id="controls-modal">
+  <div class="modal-box" style="max-width:480px;max-height:85vh;overflow-y:auto;">
+    <div class="modal-title">🎮 CONTROLS & SETTINGS</div>
+    <div class="modal-field">
+      <label>Device Control Layout</label>
+      <select onchange="setControlDevice(this.value)">
+        <option value="auto">Auto (Laptop + Mobile Active)</option>
+        <option value="laptop">Laptop (Keyboard + Mouse)</option>
+        <option value="mobile">Mobile (Touch Swipe + D-Pad)</option>
+      </select>
+    </div>
+    <div class="modal-field">
+      <label>3D Graphics Quality (Mid-Range Android = Medium/Low)</label>
+      <select onchange="setQualityPreset(this.value)">
+        <option value="low">Low (60 FPS on Budget Phones)</option>
+        <option value="medium" selected>Medium (Recommended)</option>
+        <option value="high">High (Best Visuals)</option>
+      </select>
+    </div>
+
+    <div class="ctrl-guide-grid">
+      <div class="ctrl-guide-card">
+        <h4>💻 LAPTOP BATTING</h4>
+        • <b>W / A / S / D</b> or <b>Arrow Keys</b>: Shot Direction<br>
+        • <b>Space</b> or <b>Mouse Swipe</b>: Hit Ball<br>
+        • <b>G</b> Ground • <b>L / Shift</b> Loft<br>
+        • <b>C</b> Charge • <b>V</b> Defend<br>
+        • <b>Q / E</b> Step Left / Right<br>
+        • <b>R</b> Run • <b>X</b> Cancel Run
+      </div>
+      <div class="ctrl-guide-card">
+        <h4>📱 MOBILE BATTING</h4>
+        • <b>Swipe</b> any direction or tap <b>D-Pad</b><br>
+        • Tap <b>GROUND / LOFT / CHARGE / DEFEND</b><br>
+        • Tap <b>◀ STEP / STEP ▶</b> for crease room<br>
+        • Watch <b>Early-Perfect-Late</b> bar<br>
+        • Tap <b>🏃 RUN</b> or <b>✋ BACK</b> in play
+      </div>
+      <div class="ctrl-guide-card">
+        <h4>💻 LAPTOP BOWLING</h4>
+        • <b>Click/Drag</b> pitch or <b>Arrow Keys</b>: Aim<br>
+        • <b>1–6 Keys</b>: Switch Delivery<br>
+        • <b>Space / Enter</b> in Green Zone: Bowl!<br>
+        • Avoid Red Zone (&gt;94%) = <b>No Ball</b>
+      </div>
+      <div class="ctrl-guide-card">
+        <h4>📱 MOBILE BOWLING</h4>
+        • <b>Tap / Drag</b> yellow pitch marker<br>
+        • Tap delivery chip (Fast, Swing, Spin)<br>
+        • Pick field preset (Balanced / Death)<br>
+        • Tap <b>BOWL!</b> when bar hits Green!
+      </div>
+    </div>
+
+    <div class="modal-btns">
+      <button class="modal-btn modal-btn-save" onclick="closeControlsModal()">GOT IT — PLAY!</button>
+    </div>
+  </div>
+</div>
+
 <!-- BOTTOM NAV -->
 <div class="bottom-nav" id="bottom-nav">
   <div class="nav-item active" id="nav-home" onclick="navClick('home')">
     <span style="font-size:20px;">🏠</span><span>Home</span><div class="nav-dot"></div>
   </div>
   <div class="nav-item" id="nav-live" onclick="navClick('live')">
-    <span style="font-size:20px;">�</span><span>Live</span><div class="nav-dot"></div>
+    <span style="font-size:20px;">🔴</span><span>Live</span><div class="nav-dot"></div>
   </div>
   <div class="nav-item" id="nav-score" onclick="navClick('score')">
-    <span style="font-size:20px;">�</span><span>Score</span><div class="nav-dot"></div>
+    <span style="font-size:20px;">🏏</span><span>Score</span><div class="nav-dot"></div>
   </div>
   <div class="nav-item" id="nav-stats" onclick="navClick('stats')">
     <span style="font-size:20px;">📈</span><span>Stats</span><div class="nav-dot"></div>
@@ -620,21 +833,6 @@
   </div>
 </div>
 
-  <!-- Firebase Scripts (v9 Module) -->
-  <script type="module" src="js/firebase.js"></script>
-  <script type="module" src="js/auth.js"></script>
-  <script type="module" src="js/features.js"></script>
-
-  <script src="js/app.js"></script>
-  <script src="js/ui.js"></script>
-  <script src="js/match.js"></script>
-  <script src="js/stats.js"></script>
-  <script src="js/aiCommentary.js"></script>
-  <script src="js/scoring.js"></script>
-  <script src="js/runRate.js"></script>
-  <script src="js/pointsTable.js"></script>
-  <script src="js/liveScore.js"></script>
-  <script src="js/playerStats.js"></script>
-
+  <script type="module" src="/src/main.js"></script>
 </body>
 </html>
