@@ -6,7 +6,10 @@ export class MultiplayerSync {
   constructor() {
     this.unsub = null;
     this.pollTimer = null;
-    this.transport = 'firestore'; // 'firestore' | 'relay'
+    this.eventSource = null;
+    this.seenNtfyIds = new Set();
+    this.lastNtfyId = null;
+    this.transport = 'firestore'; // 'firestore' | 'relay' | 'ntfy'
     this.lastSeqHandled = 0;
     this.lastResultSeqHandled = 0;
     this.onDeliveryReceived = null;
@@ -21,16 +24,71 @@ export class MultiplayerSync {
     return code;
   }
 
+  isLocalHostEnv() {
+    if (typeof window === 'undefined' || !window.location) return false;
+    const h = window.location.hostname;
+    return (
+      h === 'localhost' ||
+      h === '127.0.0.1' ||
+      h.startsWith('192.168.') ||
+      h.startsWith('10.') ||
+      /^172\.(1[6-9]|2\d|3[01])\./.test(h)
+    );
+  }
+
   async relayFetch(path, options = {}) {
+    if (!this.isLocalHostEnv()) {
+      throw new Error('Local relay unavailable on static host');
+    }
     const res = await fetch(path, {
       ...options,
       headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
     });
-    if (!res.ok) {
-      const errBody = await res.json().catch(() => ({}));
+    const contentType = res.headers.get('content-type') || '';
+    if (!res.ok || !contentType.includes('application/json')) {
+      const errBody = contentType.includes('application/json') ? await res.json().catch(() => ({})) : {};
       throw new Error(errBody.error || `Relay HTTP ${res.status}`);
     }
     return res.json();
+  }
+
+  ntfyTopic(code) {
+    return `cricketpro3d_room_${code}`;
+  }
+
+  async ntfyPublish(code, msgObj) {
+    const res = await fetch(`https://ntfy.sh/${this.ntfyTopic(code)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
+      body: JSON.stringify(msgObj),
+    });
+    if (!res.ok) {
+      throw new Error(`Internet relay HTTP ${res.status}`);
+    }
+    return res.json().catch(() => ({}));
+  }
+
+  async ntfyPoll(code, since = 'all') {
+    const url = `https://ntfy.sh/${this.ntfyTopic(code)}/json?poll=1&since=${encodeURIComponent(since)}`;
+    const res = await fetch(url, { cache: 'no-store' });
+    if (!res.ok) {
+      throw new Error(`Internet relay poll HTTP ${res.status}`);
+    }
+    const text = await res.text();
+    const out = [];
+    for (const line of text.split('\n')) {
+      const trimmed = line.trim();
+      if (!trimmed) continue;
+      try {
+        const env = JSON.parse(trimmed);
+        if (env.event === 'message' && env.message) {
+          out.push({ id: env.id, time: env.time, msg: JSON.parse(env.message) });
+        }
+      } catch {
+        // ignore malformed or keepalive lines
+      }
+    }
+    return out;
   }
 
   async createRoom() {
@@ -38,7 +96,7 @@ export class MultiplayerSync {
       throw new Error('Select Team A and Team B first');
     }
     const code = this.generateRoomCode();
-    const hostName = window.currentUser?.displayName || 'Player 1';
+    const hostName = (typeof window !== 'undefined' && window.currentUser?.displayName) || 'Player 1';
     const roomPayload = {
       code,
       hostName,
@@ -54,16 +112,17 @@ export class MultiplayerSync {
       lastResult: null,
     };
 
-    // Try Firestore first; fall back to local Wi-Fi server relay if Firestore rules block `rooms`
+    // 1) Try Firestore; 2) Local Wi-Fi Vite relay; 3) Public HTTPS ntfy pub-sub (works on GitHub Pages & APK)
     let createdVia = 'firestore';
     try {
-      if (!db) throw new Error('Firestore unavailable');
+      if (!db || this.firestoreRoomsDenied) throw new Error('Firestore unavailable');
       await setDoc(doc(db, 'rooms', code), {
         ...roomPayload,
         createdAt: serverTimestamp(),
       });
     } catch (fsErr) {
-      console.warn('Firestore rooms unavailable, using Wi-Fi relay:', fsErr?.code || fsErr?.message);
+      if (fsErr?.code === 'permission-denied') this.firestoreRoomsDenied = true;
+      console.warn('Firestore rooms unavailable, trying relay:', fsErr?.code || fsErr?.message);
       try {
         await this.relayFetch('/api/rooms', {
           method: 'POST',
@@ -71,11 +130,14 @@ export class MultiplayerSync {
         });
         createdVia = 'relay';
       } catch {
-        throw new Error(
-          fsErr?.code === 'permission-denied'
-            ? 'Firestore rooms permission denied & local relay unavailable.'
-            : fsErr?.message || 'Could not create room'
-        );
+        try {
+          const pub = await this.ntfyPublish(code, { action: 'CREATE', ...roomPayload });
+          this.lastNtfyId = pub?.id || null;
+          if (pub?.id) this.seenNtfyIds.add(pub.id);
+          createdVia = 'ntfy';
+        } catch (ntfyErr) {
+          throw new Error(ntfyErr?.message || 'Could not create online room');
+        }
       }
     }
 
@@ -90,24 +152,55 @@ export class MultiplayerSync {
   async joinRoom(codeRaw) {
     const code = (codeRaw || '').trim().toUpperCase();
     if (!code) throw new Error('Enter room code');
-    const guestName = window.currentUser?.displayName || 'Player 2';
+    const guestName = (typeof window !== 'undefined' && window.currentUser?.displayName) || 'Player 2';
 
     let data = null;
     let joinedVia = 'firestore';
     try {
-      if (!db) throw new Error('Firestore unavailable');
+      if (!db || this.firestoreRoomsDenied) throw new Error('Firestore unavailable');
       const roomRef = doc(db, 'rooms', code);
       const snap = await getDoc(roomRef);
       if (!snap.exists()) throw new Error('Room not found');
       data = snap.data();
       await updateDoc(roomRef, { guestName, status: 'READY' });
     } catch (fsErr) {
-      console.warn('Firestore join fallback to Wi-Fi relay:', fsErr?.code || fsErr?.message);
-      data = await this.relayFetch(`/api/rooms/${code}/join`, {
-        method: 'POST',
-        body: JSON.stringify({ guestName }),
-      });
-      joinedVia = 'relay';
+      if (fsErr?.code === 'permission-denied') this.firestoreRoomsDenied = true;
+      console.warn('Firestore join unavailable, trying relay:', fsErr?.code || fsErr?.message);
+      try {
+        data = await this.relayFetch(`/api/rooms/${code}/join`, {
+          method: 'POST',
+          body: JSON.stringify({ guestName }),
+        });
+        joinedVia = 'relay';
+      } catch {
+        let events = [];
+        let createEvt = null;
+        for (let attempt = 0; attempt < 3; attempt++) {
+          events = await this.ntfyPoll(code, 'all');
+          createEvt = events.find((e) => e.msg?.action === 'CREATE');
+          if (createEvt) break;
+          await new Promise((r) => setTimeout(r, 450));
+        }
+        if (!createEvt) {
+          throw new Error('Room not found');
+        }
+        data = createEvt.msg;
+        for (const e of events) {
+          this.seenNtfyIds.add(e.id);
+          this.lastNtfyId = e.id;
+        }
+        const joinPub = await this.ntfyPublish(code, {
+          action: 'JOIN',
+          code,
+          guestName,
+          status: 'READY',
+        });
+        if (joinPub?.id) {
+          this.seenNtfyIds.add(joinPub.id);
+          this.lastNtfyId = joinPub.id;
+        }
+        joinedVia = 'ntfy';
+      }
     }
 
     this.transport = joinedVia;
@@ -150,8 +243,60 @@ export class MultiplayerSync {
     }
   }
 
+  handleNtfyMessage(id, msg) {
+    if (!id || this.seenNtfyIds.has(id) || !msg) return;
+    this.seenNtfyIds.add(id);
+    this.lastNtfyId = id;
+
+    if (msg.action === 'JOIN') {
+      this.handleRoomSnapshot({ status: 'READY', guestName: msg.guestName });
+    } else if (msg.action === 'DELIVERY') {
+      this.handleRoomSnapshot({ seq: msg.seq, pendingDelivery: msg.pendingDelivery });
+    } else if (msg.action === 'RESULT') {
+      this.handleRoomSnapshot({ resultSeq: msg.resultSeq, lastResult: msg.lastResult });
+    }
+  }
+
   listenRoom(code) {
+    const keepSeen = this.seenNtfyIds;
+    const keepLastId = this.lastNtfyId;
     this.stop();
+    this.seenNtfyIds = keepSeen;
+    this.lastNtfyId = keepLastId;
+
+    if (this.transport === 'ntfy') {
+      const since = this.lastNtfyId || 'all';
+      if (typeof EventSource !== 'undefined') {
+        const es = new EventSource(
+          `https://ntfy.sh/${this.ntfyTopic(code)}/sse?since=${encodeURIComponent(since)}`
+        );
+        es.onmessage = (ev) => {
+          try {
+            const env = JSON.parse(ev.data);
+            if (env.event === 'message' && env.message) {
+              this.handleNtfyMessage(env.id, JSON.parse(env.message));
+            }
+          } catch {
+            // ignore keepalive
+          }
+        };
+        this.eventSource = es;
+      }
+
+      const pollMs = typeof EventSource !== 'undefined' ? 1500 : 350;
+      this.pollTimer = setInterval(async () => {
+        try {
+          const items = await this.ntfyPoll(code, this.lastNtfyId || 'all');
+          for (const item of items) {
+            this.handleNtfyMessage(item.id, item.msg);
+          }
+        } catch {
+          // ignore transient poll errors
+        }
+      }, pollMs);
+      return;
+    }
+
     if (this.transport === 'relay') {
       this.pollTimer = setInterval(async () => {
         try {
@@ -184,7 +329,13 @@ export class MultiplayerSync {
       },
     };
 
-    if (this.transport === 'relay') {
+    if (this.transport === 'ntfy') {
+      const res = await this.ntfyPublish(matchState.pvp.roomCode, { action: 'DELIVERY', ...payload });
+      if (res?.id) {
+        this.seenNtfyIds.add(res.id);
+        this.lastNtfyId = res.id;
+      }
+    } else if (this.transport === 'relay') {
       await this.relayFetch(`/api/rooms/${matchState.pvp.roomCode}/update`, {
         method: 'POST',
         body: JSON.stringify(payload),
@@ -207,7 +358,13 @@ export class MultiplayerSync {
       },
     };
 
-    if (this.transport === 'relay') {
+    if (this.transport === 'ntfy') {
+      const res = await this.ntfyPublish(matchState.pvp.roomCode, { action: 'RESULT', ...payload });
+      if (res?.id) {
+        this.seenNtfyIds.add(res.id);
+        this.lastNtfyId = res.id;
+      }
+    } else if (this.transport === 'relay') {
       await this.relayFetch(`/api/rooms/${matchState.pvp.roomCode}/update`, {
         method: 'POST',
         body: JSON.stringify(payload),
@@ -222,10 +379,16 @@ export class MultiplayerSync {
       this.unsub();
       this.unsub = null;
     }
+    if (this.eventSource) {
+      this.eventSource.close();
+      this.eventSource = null;
+    }
     if (this.pollTimer) {
       clearInterval(this.pollTimer);
       this.pollTimer = null;
     }
+    this.seenNtfyIds = new Set();
+    this.lastNtfyId = null;
     this.lastSeqHandled = 0;
     this.lastResultSeqHandled = 0;
   }
