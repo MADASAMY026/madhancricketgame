@@ -58,25 +58,25 @@
 .hud-right-dock{position:absolute;right:8px;bottom:68px;display:flex;flex-direction:column;align-items:flex-end;gap:6px;z-index:11;pointer-events:auto;}
 .hud-bat-controls{display:flex;flex-direction:column;align-items:flex-end;gap:6px;}
 .hud-shot-modes{display:flex;gap:4px;}
-.hud-shot-mode-btn{width:46px;height:46px;border-radius:50%;border:2px solid rgba(255,255,255,0.28);background:rgba(15,23,42,0.84);color:#e2e8f0;font-family:'Rajdhani',sans-serif;font-weight:700;font-size:9px;display:flex;flex-direction:column;align-items:center;justify-content:center;cursor:pointer;line-height:1.1;}
+.hud-shot-mode-btn{width:46px;height:46px;border-radius:50%;border:2px solid rgba(255,255,255,0.28);background:rgba(15,23,42,0.84);color:#e2e8f0;font-family:'Rajdhani',sans-serif;font-weight:700;font-size:9px;display:flex;flex-direction:column;align-items:center;justify-content:center;cursor:pointer;line-height:1.1;touch-action:manipulation;user-select:none;-webkit-tap-highlight-color:transparent;}
 .hud-shot-mode-btn.active{border-color:#22c55e;background:rgba(34,197,94,0.28);color:#fff;box-shadow:0 0 10px rgba(34,197,94,0.45);}
 .hud-shot-mode-btn[data-mode="LOFT"].active{border-color:#f59e0b;background:rgba(245,158,11,0.32);}
 .hud-shot-mode-btn[data-mode="CHARGE"].active{border-color:#3b82f6;background:rgba(59,130,246,0.32);}
 
 .hud-pad-step-row{display:flex;align-items:center;gap:8px;}
 .hud-step-col{display:flex;flex-direction:column;gap:4px;}
-.hud-ctrl-btn{padding:5px 8px;border-radius:8px;border:1px solid rgba(255,255,255,0.25);background:rgba(15,23,42,0.85);color:#fff;font-family:'Rajdhani',sans-serif;font-weight:700;font-size:10px;cursor:pointer;}
+.hud-ctrl-btn{padding:6px 9px;border-radius:8px;border:1px solid rgba(255,255,255,0.25);background:rgba(15,23,42,0.85);color:#fff;font-family:'Rajdhani',sans-serif;font-weight:700;font-size:10px;cursor:pointer;touch-action:manipulation;user-select:none;-webkit-tap-highlight-color:transparent;}
 
 /* 8-way circular D-pad */
-.hud-dpad{display:grid;grid-template-columns:repeat(3,28px);grid-template-rows:repeat(3,28px);gap:2px;background:rgba(15,23,42,0.75);padding:4px;border-radius:50%;border:1.5px solid rgba(255,255,255,0.25);}
-.hud-dpad-btn{border:none;border-radius:6px;background:rgba(255,255,255,0.12);color:#fff;font-size:11px;cursor:pointer;display:flex;align-items:center;justify-content:center;}
+.hud-dpad{display:grid;grid-template-columns:repeat(3,32px);grid-template-rows:repeat(3,32px);gap:3px;background:rgba(15,23,42,0.78);padding:5px;border-radius:50%;border:1.5px solid rgba(255,255,255,0.28);touch-action:none;}
+.hud-dpad-btn{border:none;border-radius:6px;background:rgba(255,255,255,0.14);color:#fff;font-size:12px;cursor:pointer;display:flex;align-items:center;justify-content:center;touch-action:manipulation;user-select:none;-webkit-tap-highlight-color:transparent;}
 .hud-dpad-btn:active{background:var(--gold);color:#000;}
-.hud-dpad-center{background:rgba(255,215,0,0.2);border-radius:50%;font-size:9px;font-weight:700;color:var(--gold);}
+.hud-dpad-center{background:rgba(255,215,0,0.24);border-radius:50%;font-size:10px;font-weight:700;color:var(--gold);}
 
 /* Run / Cancel Run buttons */
 .hud-run-controls{display:flex;gap:8px;margin-bottom:4px;}
-.hud-run-btn{width:54px;height:54px;border-radius:50%;border:2px solid #86efac;background:linear-gradient(135deg,#22c55e,#15803d);color:#fff;font-family:'Bebas Neue',sans-serif;font-size:14px;letter-spacing:1px;cursor:pointer;box-shadow:0 4px 12px rgba(22,163,74,0.5);}
-.hud-cancel-btn{width:54px;height:54px;border-radius:50%;border:2px solid #fca5a5;background:linear-gradient(135deg,#ef4444,#b91c1c);color:#fff;font-family:'Bebas Neue',sans-serif;font-size:12px;letter-spacing:0.5px;cursor:pointer;box-shadow:0 4px 12px rgba(220,38,38,0.5);}
+.hud-run-btn{width:54px;height:54px;border-radius:50%;border:2px solid #86efac;background:linear-gradient(135deg,#22c55e,#15803d);color:#fff;font-family:'Bebas Neue',sans-serif;font-size:14px;letter-spacing:1px;cursor:pointer;box-shadow:0 4px 12px rgba(22,163,74,0.5);touch-action:manipulation;user-select:none;}
+.hud-cancel-btn{width:54px;height:54px;border-radius:50%;border:2px solid #fca5a5;background:linear-gradient(135deg,#ef4444,#b91c1c);color:#fff;font-family:'Bebas Neue',sans-serif;font-size:12px;letter-spacing:0.5px;cursor:pointer;box-shadow:0 4px 12px rgba(220,38,38,0.5);touch-action:manipulation;user-select:none;}
 
 /* Bowling dock */
 .hud-bowl-controls{position:absolute;left:8px;right:8px;bottom:64px;display:flex;flex-direction:column;gap:5px;z-index:11;pointer-events:auto;}

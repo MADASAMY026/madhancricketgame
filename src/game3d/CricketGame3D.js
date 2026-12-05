@@ -39,12 +39,13 @@ export class CricketGame3D {
     this.batting = new BattingController();
     this.running = new RunningController();
 
-    this.phase = 'IDLE'; // IDLE | READY | RUNUP | FLIGHT | IN_PLAY | REPLAY | POST_BALL
+    this.phase = 'IDLE'; // IDLE | READY | RUNUP | FLIGHT | IN_PLAY | WAIT_RESULT | REPLAY | POST_BALL
     this.runupProgress = 0;
     this.releaseClipPlayed = false;
     this.jumpClipPlayed = false;
     this.currentDelivery = null;
     this.currentShot = null;
+    this.queuedPvPDelivery = null;
     this.impactChecked = false;
     this.crowdExcitement = 0;
     this.camViewMode = 'BROADCAST';
@@ -73,7 +74,7 @@ export class CricketGame3D {
   startMatchSession() {
     const mount = document.getElementById('canvas-3d-mount');
     if (!mount) return;
-    this.stop();
+    this.stop({ keepMultiplayer: matchState.playMode === '3d_pvp' });
 
     const s = matchState.inn[matchState.innings];
     const batPal = this.getTeamPalette(s.batTeamKey);
@@ -138,12 +139,13 @@ export class CricketGame3D {
     this.prepareNextBall();
   }
 
-  stop() {
+  stop(options = {}) {
     clearTimeout(this.aiTimer);
     clearTimeout(this.postTimer);
     window.removeEventListener('keydown', this._onKeyDown);
     window.removeEventListener('keyup', this._onKeyUp);
     this.keysDown.clear();
+    this.queuedPvPDelivery = null;
     this.phase = 'IDLE';
     this.strikerRig?.dispose();
     this.nonStrikerRig?.dispose();
@@ -155,7 +157,9 @@ export class CricketGame3D {
       this.engine = null;
     }
     assetManager.dispose();
-    multiplayerSync.stop();
+    if (!options.keepMultiplayer) {
+      multiplayerSync.stop();
+    }
   }
 
   applyQuality(preset) {
@@ -176,20 +180,57 @@ export class CricketGame3D {
 
   setupPvPHooks() {
     if (matchState.playMode !== '3d_pvp') return;
+    if (matchState.pvp.roomCode && !multiplayerSync.isListening()) {
+      multiplayerSync.listenRoom(matchState.pvp.roomCode);
+    }
     multiplayerSync.onDeliveryReceived = (delivery) => {
-      if (this.phase !== 'READY') return;
+      if (this.phase === 'IDLE' || !isUserBatting()) return;
+      if (this.phase !== 'READY') {
+        this.queuedPvPDelivery = delivery;
+        return;
+      }
       if (delivery.fieldPreset) this.fielding.setPreset(delivery.fieldPreset);
       this.launchSequence(delivery);
     };
     multiplayerSync.onResultReceived = (payload) => {
+      if (this.phase === 'IDLE' || isUserBatting()) return;
       if (payload.hitVector) {
-        this.physics.applyBatHit(new THREE.Vector3(payload.hitVector.x, payload.hitVector.y, payload.hitVector.z));
-        this.currentShot = { shotName: payload.shotName || 'Stroke', timing: { label: payload.timing || 'GOOD' } };
-        this.strikerRig.setState(mapShotNameToClip(this.currentShot.shotName, 'GOOD', false), { force: true });
+        if (payload.hitPos) {
+          this.physics.pos.set(payload.hitPos.x, payload.hitPos.y, payload.hitPos.z);
+        }
+        this.impactChecked = true;
+        this.physics.applyBatHit(new THREE.Vector3(payload.hitVector.x, payload.hitVector.y, payload.hitVector.z), 6);
+        this.currentShot = {
+          shotName: payload.shotName || 'Stroke',
+          timing: { label: payload.timing || 'GOOD' },
+          timingLabel: payload.timing || 'GOOD',
+        };
+        this.strikerRig.setState(mapShotNameToClip(this.currentShot.shotName, this.currentShot.timingLabel, false), { force: true });
+        audioEngine.playBatHit(0.85);
         this.phase = 'IN_PLAY';
         this.cameraRig.followBall(this.physics.pos);
       } else if (payload.outcome) {
-        this.finalizeBall(payload.outcome);
+        const out = payload.outcome;
+        if (this.phase === 'WAIT_RESULT') {
+          this.phase = 'FLIGHT';
+        }
+        if (out.type === 'WICKET') {
+          if (out.dismissal === 'BOWLED' || out.dismissal === 'STUMPED' || out.dismissal === 'RUNOUT') {
+            this.stumpsBall.knockStumps('striker', 1);
+          }
+          this.umpireRig.setState('UMPIRE_OUT', { force: true });
+          this.bowlerRig.setState(pickRandomCelebration(), { force: true });
+          this.fielding.celebrateTeam();
+          audioEngine.playCrowdCheer(0.95);
+        } else if (out.runs === 6 || out.runs === 4) {
+          this.umpireRig.setState(out.runs === 6 ? 'UMPIRE_SIX' : 'UMPIRE_FOUR', { force: true });
+          audioEngine.playCrowdCheer(out.runs === 6 ? 1.0 : 0.7);
+        } else if (out.type === 'WD') {
+          this.umpireRig.setState('UMPIRE_WIDE', { force: true });
+        } else if (out.type === 'NB') {
+          this.umpireRig.setState('UMPIRE_NOBALL', { force: true });
+        }
+        this.finalizeBall(out);
       }
     };
   }
@@ -232,6 +273,7 @@ export class CricketGame3D {
 
     this.physics.active = false;
     this.physics.phase = 'IDLE';
+    this.physics.pos.set(-0.45, 1.35, -8.84);
     this.currentDelivery = null;
     this.currentShot = null;
     this.impactChecked = false;
@@ -283,7 +325,14 @@ export class CricketGame3D {
           this.launchSequence(deliv);
         }, 850);
       } else if (matchState.playMode === '3d_pvp') {
-        this.setPrompt(`Waiting for ${matchState.pvp.opponentName} to bowl...`);
+        if (this.queuedPvPDelivery) {
+          const queued = this.queuedPvPDelivery;
+          this.queuedPvPDelivery = null;
+          if (queued.fieldPreset) this.fielding.setPreset(queued.fieldPreset);
+          this.launchSequence(queued);
+        } else {
+          this.setPrompt(`Waiting for ${matchState.pvp.opponentName} to bowl...`);
+        }
       }
     } else {
       this.cameraRig.setBowlingMarkerView();
@@ -474,6 +523,7 @@ export class CricketGame3D {
 
         if (matchState.playMode === '3d_pvp' && isUserBatting()) {
           multiplayerSync.publishBallResult({
+            hitPos: { x: this.physics.pos.x, y: this.physics.pos.y, z: this.physics.pos.z },
             hitVector: { x: impact.hitVector.x, y: impact.hitVector.y, z: impact.hitVector.z },
             shotName: impact.shotName,
             timing: impact.timingLabel,
@@ -504,11 +554,18 @@ export class CricketGame3D {
       }
     }
 
+    const isPvPBowler = matchState.playMode === '3d_pvp' && !isUserBatting();
     this.physics.step(dt, {
       onPitchBounce: () => {
         audioEngine.playBounce();
       },
       onBowled: () => {
+        if (isPvPBowler) {
+          this.physics.active = false;
+          this.phase = 'WAIT_RESULT';
+          this.setPrompt('Syncing shot result...');
+          return;
+        }
         if (this.currentDelivery?.isNoBall) {
           this.umpireRig.setState('UMPIRE_NOBALL', { force: true });
           audioEngine.playUmpireSignal();
@@ -531,6 +588,12 @@ export class CricketGame3D {
       },
       onKeeperCollect: (pos) => {
         this.fielding.wkController.onBallCollected(pos, false);
+        if (isPvPBowler) {
+          this.physics.active = false;
+          this.phase = 'WAIT_RESULT';
+          this.setPrompt('Syncing shot result...');
+          return;
+        }
 
         // Stumping check if batter charged out & missed ball
         if (!this.currentDelivery?.isNoBall && this.batting.shotMode === 'CHARGE' && !this.impactChecked) {
@@ -568,8 +631,17 @@ export class CricketGame3D {
   }
 
   stepInPlay(dt) {
+    const isPvPBowler = matchState.playMode === '3d_pvp' && !isUserBatting();
     this.physics.step(dt, {
       onBoundary: (bounced) => {
+        if (isPvPBowler) {
+          this.physics.active = false;
+          this.running.isRunning = false;
+          this.toggleRunButtons(false);
+          this.phase = 'WAIT_RESULT';
+          this.setPrompt('Syncing ball outcome...');
+          return;
+        }
         const runs = bounced ? 4 : 6;
         this.crowdExcitement = runs === 6 ? 1.0 : 0.65;
         this.toggleRunButtons(false);
@@ -585,6 +657,14 @@ export class CricketGame3D {
         }
       },
       onBallStopped: () => {
+        if (isPvPBowler) {
+          this.physics.active = false;
+          this.running.isRunning = false;
+          this.toggleRunButtons(false);
+          this.phase = 'WAIT_RESULT';
+          this.setPrompt('Syncing ball outcome...');
+          return;
+        }
         this.running.isRunning = false;
         this.toggleRunButtons(false);
         const runs = this.running.runsCompleted;
@@ -613,6 +693,13 @@ export class CricketGame3D {
 
     if (fieldEv?.type === 'CAUGHT') {
       this.toggleRunButtons(false);
+      if (isPvPBowler) {
+        this.physics.active = false;
+        this.running.isRunning = false;
+        this.phase = 'WAIT_RESULT';
+        this.setPrompt('Syncing ball outcome...');
+        return;
+      }
       this.umpireRig.setState('UMPIRE_OUT', { force: true });
       this.bowlerRig.setState(pickRandomCelebration(), { force: true });
       this.strikerRig.setState('BATTER_DISAPPOINTED', { force: true });
@@ -632,6 +719,13 @@ export class CricketGame3D {
 
     if (fieldEv?.type === 'COLLECTED') {
       this.toggleRunButtons(false);
+      if (isPvPBowler) {
+        this.physics.active = false;
+        this.running.isRunning = false;
+        this.phase = 'WAIT_RESULT';
+        this.setPrompt('Syncing ball outcome...');
+        return;
+      }
       const targetEndZ = this.physics.pos.z > 0 ? STRIKER_STUMPS_Z : -STRIKER_STUMPS_Z;
       this.fielding.startThrowToStumps(fieldEv.pos, targetEndZ, 24, () => {
         const ro = this.running.checkRunOut(targetEndZ);
@@ -827,7 +921,8 @@ export class CricketGame3D {
 
   playDirectionalShot(dx, dz) {
     if ((this.phase !== 'FLIGHT' && this.phase !== 'RUNUP') || !isUserBatting()) return;
-    const shot = this.batting.triggerDirectionalShot(dx, dz, this.physics.pos);
+    const evalPos = this.phase === 'RUNUP' ? { x: 0, y: 0.7, z: 7.45 } : this.physics.pos;
+    const shot = this.batting.triggerDirectionalShot(dx, dz, evalPos);
     if (shot) {
       this.strikerRig.setState(mapShotNameToClip(shot.shotName, shot.timing.label, false), { force: true });
       if (this.phase === 'FLIGHT') {
@@ -865,7 +960,7 @@ export class CricketGame3D {
       if (this.phase === 'READY' && !isUserBatting()) {
         this.draggingMarker = true;
         this.moveMarkerFromPointer(e, canvas);
-      } else if ((this.phase === 'FLIGHT' || this.phase === 'RUNUP') && isUserBatting()) {
+      } else if ((this.phase === 'READY' || this.phase === 'FLIGHT' || this.phase === 'RUNUP') && isUserBatting()) {
         this.batting.beginSwipe(e.clientX, e.clientY);
       }
     };
@@ -876,10 +971,16 @@ export class CricketGame3D {
       }
     };
 
+    canvas.onpointercancel = () => {
+      this.draggingMarker = false;
+      this.batting.swipeActive = false;
+    };
+
     canvas.onpointerup = (e) => {
       this.draggingMarker = false;
       if ((this.phase === 'FLIGHT' || this.phase === 'RUNUP') && isUserBatting()) {
-        const shot = this.batting.endSwipe(e.clientX, e.clientY, this.physics.pos);
+        const evalPos = this.phase === 'RUNUP' ? { x: 0, y: 0.7, z: 7.45 } : this.physics.pos;
+        const shot = this.batting.endSwipe(e.clientX, e.clientY, evalPos);
         if (shot) {
           this.strikerRig.setState(mapShotNameToClip(shot.shotName, shot.timing.label, false), { force: true });
           if (this.phase === 'FLIGHT') {
@@ -887,6 +988,8 @@ export class CricketGame3D {
             this.updateTimingNeedle(shot.timing.ratio ?? 0.5);
           }
         }
+      } else {
+        this.batting.swipeActive = false;
       }
     };
   }
@@ -903,29 +1006,44 @@ export class CricketGame3D {
     }
   }
 
+  attachInstantTap(el, handler) {
+    if (!el) return;
+    let lastFire = 0;
+    const fire = (e) => {
+      const now = performance.now();
+      if (now - lastFire < 140) return;
+      lastFire = now;
+      handler(e);
+    };
+    el.onpointerdown = (e) => {
+      if (e.button && e.button !== 0) return;
+      e.preventDefault();
+      fire(e);
+    };
+    el.onclick = (e) => fire(e);
+  }
+
   bindHudControls() {
     const bowlBtn = document.getElementById('hud-bowl-btn');
-    if (bowlBtn) {
-      bowlBtn.onclick = () => {
-        audioEngine.unlock();
-        if (this.phase !== 'READY' || isUserBatting()) return;
-        const s = matchState.inn[matchState.innings];
-        const bowlerInfo = this.getPlayerObj(s.bowlTeamKey, s.bowler);
-        const deliv = this.bowling.lockDelivery(bowlerInfo.bowl || 80);
-        const fieldSel = document.getElementById('hud-field-sel');
-        deliv.fieldPreset = fieldSel?.value || 'BALANCED';
-        this.fielding.setPreset(deliv.fieldPreset);
-        if (matchState.playMode === '3d_pvp') multiplayerSync.publishDelivery(deliv);
-        this.launchSequence(deliv);
-      };
-    }
+    this.attachInstantTap(bowlBtn, () => {
+      audioEngine.unlock();
+      if (this.phase !== 'READY' || isUserBatting()) return;
+      const s = matchState.inn[matchState.innings];
+      const bowlerInfo = this.getPlayerObj(s.bowlTeamKey, s.bowler);
+      const deliv = this.bowling.lockDelivery(bowlerInfo.bowl || 80);
+      const fieldSel = document.getElementById('hud-field-sel');
+      deliv.fieldPreset = fieldSel?.value || 'BALANCED';
+      this.fielding.setPreset(deliv.fieldPreset);
+      if (matchState.playMode === '3d_pvp') multiplayerSync.publishDelivery(deliv);
+      this.launchSequence(deliv);
+    });
 
     document.querySelectorAll('.hud-shot-mode-btn').forEach((btn) => {
-      btn.onclick = () => this.selectShotModeUI(btn.dataset.mode);
+      this.attachInstantTap(btn, () => this.selectShotModeUI(btn.dataset.mode));
     });
 
     document.querySelectorAll('.hud-dpad-btn').forEach((btn) => {
-      btn.onclick = () => {
+      this.attachInstantTap(btn, () => {
         audioEngine.unlock();
         const dx = parseFloat(btn.dataset.dx || '0');
         const dz = parseFloat(btn.dataset.dz || '0');
@@ -935,13 +1053,13 @@ export class CricketGame3D {
           this.bowling.moveTarget(dx * 0.22, dz * 0.75);
           this.stumpsBall.setMarker(this.bowling.targetX, this.bowling.targetZ, true, 0xfacc15);
         }
-      };
+      });
     });
 
     const stepLeft = document.getElementById('hud-step-left');
     const stepRight = document.getElementById('hud-step-right');
-    if (stepLeft) stepLeft.onclick = () => this.stepBatter(0.18);
-    if (stepRight) stepRight.onclick = () => this.stepBatter(-0.18);
+    this.attachInstantTap(stepLeft, () => this.stepBatter(0.18));
+    this.attachInstantTap(stepRight, () => this.stepBatter(-0.18));
 
     const camBtn = document.getElementById('hud-cam-btn');
     if (camBtn) {
@@ -978,8 +1096,8 @@ export class CricketGame3D {
 
     const runBtn = document.getElementById('hud-run-btn');
     const cancelBtn = document.getElementById('hud-cancel-run-btn');
-    if (runBtn) runBtn.onclick = () => this.running.callRun();
-    if (cancelBtn) cancelBtn.onclick = () => this.running.cancelRun();
+    this.attachInstantTap(runBtn, () => this.running.callRun());
+    this.attachInstantTap(cancelBtn, () => this.running.cancelRun());
 
     const fieldSel = document.getElementById('hud-field-sel');
     if (fieldSel) fieldSel.onchange = () => this.fielding?.setPreset(fieldSel.value);

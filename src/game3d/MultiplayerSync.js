@@ -1,6 +1,6 @@
 import { db, doc, setDoc, getDoc, updateDoc, onSnapshot, serverTimestamp } from '../modules/firebase.js';
 import { matchState } from '../state/matchState.js';
-import { TEAMS } from '../data/teams.js';
+import { TEAMS, STADIUMS } from '../data/teams.js';
 
 export class MultiplayerSync {
   constructor() {
@@ -9,12 +9,17 @@ export class MultiplayerSync {
     this.eventSource = null;
     this.seenNtfyIds = new Set();
     this.lastNtfyId = null;
+    this.guestJoinedNotified = false;
     this.transport = 'firestore'; // 'firestore' | 'relay' | 'ntfy'
     this.lastSeqHandled = 0;
     this.lastResultSeqHandled = 0;
     this.onDeliveryReceived = null;
     this.onResultReceived = null;
     this.onGuestJoined = null;
+  }
+
+  isListening() {
+    return Boolean(this.unsub || this.pollTimer || this.eventSource);
   }
 
   generateRoomCode() {
@@ -208,8 +213,12 @@ export class MultiplayerSync {
     matchState.selTeamA = data.teamA;
     matchState.selTeamB = data.teamB;
     matchState.totalOvers = data.totalOvers || 5;
-    matchState.selectedA = TEAMS[data.teamA].players.slice(0, 11).map((_, i) => i);
-    matchState.selectedB = TEAMS[data.teamB].players.slice(0, 11).map((_, i) => i);
+    if (data.stadiumName) {
+      const matchedStadium = STADIUMS.find((s) => s.name === data.stadiumName);
+      if (matchedStadium) matchState.selStadium = matchedStadium;
+    }
+    matchState.selectedA = (TEAMS[data.teamA]?.players || []).slice(0, 11).map((_, i) => i);
+    matchState.selectedB = (TEAMS[data.teamB]?.players || []).slice(0, 11).map((_, i) => i);
     matchState.tossWinner = data.teamA;
     matchState.batChoice = 'bat';
     matchState.pvp.roomCode = code;
@@ -223,7 +232,8 @@ export class MultiplayerSync {
 
   handleRoomSnapshot(data) {
     if (!data) return;
-    if (data.status === 'READY' && matchState.pvp.role === 'host' && data.guestName) {
+    if (!this.guestJoinedNotified && data.status === 'READY' && matchState.pvp.role === 'host' && data.guestName) {
+      this.guestJoinedNotified = true;
       matchState.pvp.opponentName = data.guestName;
       this.onGuestJoined && this.onGuestJoined(data);
     }
@@ -283,7 +293,7 @@ export class MultiplayerSync {
         this.eventSource = es;
       }
 
-      const pollMs = typeof EventSource !== 'undefined' ? 1500 : 350;
+      const pollMs = typeof EventSource !== 'undefined' ? 800 : 350;
       this.pollTimer = setInterval(async () => {
         try {
           const items = await this.ntfyPoll(code, this.lastNtfyId || 'all');
@@ -333,7 +343,6 @@ export class MultiplayerSync {
       const res = await this.ntfyPublish(matchState.pvp.roomCode, { action: 'DELIVERY', ...payload });
       if (res?.id) {
         this.seenNtfyIds.add(res.id);
-        this.lastNtfyId = res.id;
       }
     } else if (this.transport === 'relay') {
       await this.relayFetch(`/api/rooms/${matchState.pvp.roomCode}/update`, {
@@ -362,7 +371,6 @@ export class MultiplayerSync {
       const res = await this.ntfyPublish(matchState.pvp.roomCode, { action: 'RESULT', ...payload });
       if (res?.id) {
         this.seenNtfyIds.add(res.id);
-        this.lastNtfyId = res.id;
       }
     } else if (this.transport === 'relay') {
       await this.relayFetch(`/api/rooms/${matchState.pvp.roomCode}/update`, {
@@ -389,6 +397,7 @@ export class MultiplayerSync {
     }
     this.seenNtfyIds = new Set();
     this.lastNtfyId = null;
+    this.guestJoinedNotified = false;
     this.lastSeqHandled = 0;
     this.lastResultSeqHandled = 0;
   }

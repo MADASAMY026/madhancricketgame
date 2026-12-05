@@ -66,7 +66,7 @@ export class BattingController {
     const dx = clientX - this.swipeStart.x;
     const dy = clientY - this.swipeStart.y;
     const dist = Math.hypot(dx, dy);
-    if (dist < 16) return null;
+    if (dist < 12) return null;
 
     const elapsed = Math.max(40, performance.now() - this.swipeStart.t);
     const swipeSpeed = dist / elapsed; // px/ms
@@ -107,10 +107,10 @@ export class BattingController {
   evaluateTiming(ballZ) {
     const sweetCenter = this.shotMode === 'CHARGE' ? 7.6 : 8.15;
     const diff = ballZ - sweetCenter;
-    if (diff < -2.6) return { label: 'EARLY', quality: 0.25, ratio: 0.14 };
-    if (diff < -0.7) return { label: 'EARLY', quality: 0.62, ratio: 0.26 };
-    if (diff <= 0.7) return { label: 'PERFECT', quality: 1.0, ratio: 0.5 };
-    if (diff <= 1.4) return { label: 'GOOD', quality: 0.8, ratio: 0.68 };
+    if (diff < -3.2) return { label: 'EARLY', quality: 0.28, ratio: 0.14 };
+    if (diff < -0.75) return { label: 'EARLY', quality: 0.65, ratio: 0.26 };
+    if (diff <= 0.75) return { label: 'PERFECT', quality: 1.0, ratio: 0.5 };
+    if (diff <= 1.45) return { label: 'GOOD', quality: 0.8, ratio: 0.68 };
     return { label: 'LATE', quality: 0.36, ratio: 0.88 };
   }
 
